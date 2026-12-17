@@ -135,6 +135,9 @@
                     <button onclick="triggerAiAdvice(true)" class="flex-1 py-2.5 bg-slate-700 hover:bg-slate-600 text-xs font-semibold rounded-lg text-slate-300 transition-colors flex items-center justify-center gap-1.5">
                         <i class="fa-solid fa-comment-dots"></i> AI 한마디 테스트
                     </button>
+                    <button onclick="testBeepSound()" class="flex-1 py-2.5 bg-slate-700 hover:bg-slate-600 text-xs font-semibold rounded-lg text-slate-300 transition-colors flex items-center justify-center gap-1.5">
+                        <i class="fa-solid fa-volume-high"></i> 경고음 테스트
+                    </button>
                     <button onclick="resetStats()" class="px-3 py-2.5 bg-slate-800 hover:bg-slate-700 text-xs text-slate-400 hover:text-slate-200 rounded-lg border border-slate-700 transition-colors">
                         <i class="fa-solid fa-rotate-right"></i>
                     </button>
@@ -208,6 +211,34 @@
             if (!audioContext) {
                 audioContext = new (window.AudioContext || window.webkitAudioContext)();
             }
+            // 브라우저가 소리를 잠가 둔 경우(자동재생 제한, 탭 전환, 스피커 변경 등) 다시 깨우기
+            if (audioContext.state !== 'running') {
+                audioContext.resume().catch(() => {});
+            }
+        }
+
+        // 화면을 한 번이라도 누르거나 키를 치면 소리 잠금 해제
+        ['pointerdown', 'touchstart', 'keydown'].forEach(ev =>
+            document.addEventListener(ev, initAudio, { passive: true })
+        );
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && audioContext) initAudio();
+        });
+
+        // 소리 테스트: 짧게 삐-삐 두 번
+        function testBeepSound() {
+            initAudio();
+            const t = audioContext.currentTime + 0.05;
+            [0, 0.3].forEach(d => {
+                const o = audioContext.createOscillator();
+                const g = audioContext.createGain();
+                o.type = 'square';
+                o.frequency.value = 880;
+                g.gain.setValueAtTime(0.35, t + d);
+                g.gain.setValueAtTime(0, t + d + 0.18);
+                o.connect(g); g.connect(audioContext.destination);
+                o.start(t + d); o.stop(t + d + 0.2);
+            });
         }
 
         function startBeepSound() {
@@ -217,11 +248,17 @@
                 alarmOscillator = audioContext.createOscillator();
                 const gainNode = audioContext.createGain();
 
-                alarmOscillator.type = 'sawtooth';
+                alarmOscillator.type = 'square';
                 alarmOscillator.frequency.setValueAtTime(880, audioContext.currentTime); // A5 note
 
-                // LFO for pulse sound effect
-                gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+                // 삐-삐-삐 끊어지는 경고음 (0.25초 소리, 0.15초 쉼을 반복)
+                const now = audioContext.currentTime;
+                gainNode.gain.setValueAtTime(0, now);
+                for (let i = 0; i < 150; i++) {
+                    const t = now + i * 0.4;
+                    gainNode.gain.setValueAtTime(0.35, t);
+                    gainNode.gain.setValueAtTime(0, t + 0.25);
+                }
 
                 alarmOscillator.connect(gainNode);
                 gainNode.connect(audioContext.destination);
